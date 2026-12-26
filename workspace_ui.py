@@ -8,7 +8,8 @@ from workspace_core import (
     build_report,opportunities,filter_opportunities,record_preview,weights
 )
 from market_research_core import load_index
-from signal_engine_core import local_now,local_days,END
+from signal_engine_core import local_now,local_days,END,read_reference
+from history_diff import explain_symbol,explain_index
 from paper_trading_core import replay,export_account,performance,readiness,new_account,import_account,risk_preview,POLICY
 from paper_trading_ui import ACCOUNT,cash_text,error,render_risk
 from trading_dashboard_core import candidate_parameters,CANDIDATE
@@ -170,16 +171,31 @@ def render_opportunities():
         previous=st.session_state.pop(REPORT,None)
         st.session_state.pop(PROBE,None)
         bar=st.progress(0,text="Xác định phiên VN-Index...")
+        ix=None;raws={}
+        old_diffs=st.session_state.pop("pt09_diffs",None)
         try:
             from vnstock import Market
             ix,now=fetch_market()
             def loader(s):
                 time.sleep(1.1)
-                return Market("tcbs").equity(s).ohlcv(start="2022-01-01",end=now.date().isoformat(),interval="1D")
+                raws[s]=Market("tcbs").equity(s).ohlcv(start="2022-01-01",end=now.date().isoformat(),interval="1D")
+                return raws[s].copy()
             saved=build_report(st.session_state[REF],ix,loader,scope,previous,now,lambda i,n,s:bar.progress(i/n,text=f"{i}/{n}: {s}"))
             st.session_state[REPORT]=saved
+            frozen=read_reference(st.session_state[REF])[0]
+            diffs=dict(old_diffs["rows"]) if old_diffs and old_diffs["identity"]==saved["identity"] else {}
+            for s,raw in raws.items():
+                diffs.pop(s,None)
+                if s in frozen and saved["rows"][s]["Kỹ thuật"]!="Khớp mẫu KT18":
+                    note=explain_symbol(raw,frozen[s])
+                    if note: diffs[s]=note
+            st.session_state["pt09_diffs"]={"identity":saved["identity"],"rows":diffs}
             st.rerun()
-        except Exception as exc: error(exc)
+        except Exception as exc:
+            error(exc)
+            if ix is not None:
+                note=explain_index(ix,read_reference(st.session_state[REF])[2])
+                if note: st.warning("VN-Index: "+note)
         finally: bar.empty()
     saved=st.session_state.get(REPORT)
     if saved and (len(saved.get("identity",()))!=4 or saved["identity"][3]!="LIVE"): saved=None
@@ -190,6 +206,10 @@ def render_opportunities():
         st.caption(f"Phiên {saved['identity'][0]} | Ghi nhận {saved['updated']}. Xếp hạng trên các mã đạt dữ liệu, không tự phê duyệt mua.")
         if saved["identity"][0]!=str(local_now().date()): st.warning("Phiên cũ: chỉ tham khảo, không ghi Paper hôm nay.")
     else: st.info("Chưa có kết quả quét phiên mới. Hiển thị Watchlist, không có giá hoặc tín hiệu giả.")
+    diffs=st.session_state.get("pt09_diffs")
+    if saved and diffs and diffs["identity"]==saved["identity"] and diffs["rows"]:
+        st.warning(f"{len(diffs['rows'])} mã có lịch sử khác mẫu đóng băng. Đối chiếu sự kiện quyền trước khi kết luận là do điều chỉnh giá.")
+        st.dataframe(pd.DataFrame(sorted(diffs["rows"].items()),columns=["Mã","Khác biệt so với mẫu"]),hide_index=True,use_container_width=True)
     st.subheader("02 · Bảng cơ hội")
     st.caption("Bộ lọc chỉ đổi cách hiển thị; hạng mua mới được giữ nguyên. Nhấn tiêu đề cột để sắp xếp.")
     x,y,z=st.columns([1,2,2])

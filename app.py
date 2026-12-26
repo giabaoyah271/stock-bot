@@ -427,6 +427,9 @@ mode={ADVANCED[1]:RESEARCH_PAGE,ADVANCED[2]:SCAN,ADVANCED[3]:DETAIL}.get(advance
 from workspace_core import REF, PROBE, REPORT
 from paper_trading_ui import ACCOUNT
 readiness_strip(REF, PROBE, REPORT, ACCOUNT)
+if mode in (DETAIL,SCAN):
+    from short_history import skip_short
+    get_data=skip_short(get_data)
 timeframe=st.sidebar.selectbox("Khung thời gian",list(TF_MAP.keys()),index=1) if mode in (DETAIL,SCAN) else "Ngày"
 
 if page==WORKSPACE_PAGES[0]:
