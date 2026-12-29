@@ -14,6 +14,9 @@ from trade_diagnostics import _validate
 from price_adjustment import find_adjustment,compare_signals
 END=pd.Timestamp("2026-11-23")
 SCOPE=("ALL",*BATCHES)
+# HNX suspended trading on these dates to move its listings to HOSE (exchange-wide, not a data gap).
+HNX_MOVED=("CEO","HUT","IDC","LAS","MBS","PVI","PVS","SHS","TNG","VGS")
+HNX_HALT=pd.DatetimeIndex(["2026-12-24","2026-12-25"])
 STATES={(-1,1):"Mua mới (tín hiệu)",(1,1):"Duy trì xu hướng",(1,-1):"Thoát xu hướng (tín hiệu)",(-1,-1):"Đứng ngoài"}
 
 def local_now(now=None):
@@ -73,6 +76,10 @@ def scan_symbol(s,raw,index,old,zeros,now=None,capture=None):
     d,_=prepare_daily_data(raw.loc[ts>=start].copy(),now)
     d.index=local_days(d.index)
     cal=index.index;exp=dates_for(s,cal);exp=exp[exp>=start]
+    if s in HNX_MOVED:
+        # No bar, or an empty bar, is expected on the halt dates.
+        d=d.loc[~(d.index.isin(HNX_HALT)&(d["volume"]==0))]
+        exp=exp.difference(HNX_HALT.difference(d.index)).rename(d.index.name)
     if not d.index.equals(exp):
         missing=exp.difference(d.index);extra=d.index.difference(exp)
         raise ValueError(f"Lịch khác mẫu: thiếu {len(missing)}, thừa {len(extra)}; thiếu đầu {','.join(str(x.date()) for x in missing[:4])}")

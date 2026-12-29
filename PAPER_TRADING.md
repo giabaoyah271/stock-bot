@@ -10,3 +10,4 @@ Account resides in Streamlit session; explicit JSON export/import, version/confi
 - Mã đang nắm giữ mà bị loại hoặc đổi lịch sử thì dừng ghi. Chưa hỗ trợ quy đổi số lượng và giá vốn.
 - Mã có tín hiệu mua nhưng bị loại hoặc vừa điều chỉnh giá thì bỏ mua.
 - Mẫu gốc U5-B không đổi. Tài khoản v1 không nạp được vào v2.
+- 24–25/12/2026: HNX tạm ngừng giao dịch để chuyển cổ phiếu sang HOSE. Với CEO, HUT, IDC, LAS, MBS, PVI, PVS, SHS, TNG, VGS, hai ngày này được phép thiếu nến hoặc có nến khối lượng 0.
