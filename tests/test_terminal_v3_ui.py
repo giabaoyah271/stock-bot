@@ -11,6 +11,9 @@ ROOT=Path(__file__).resolve().parents[1]
 BASE="f1cd923b9ae2ae87000f1d2af3932ec00c375e52"
 UI_FILES={"multi_backtest_ui.py","app.py","workspace_ui.py","workspace_detail_ui.py","workspace_portfolio_ui.py","workspace_advanced_ui.py","terminal_v3_ui.py"}
 
+# Deliberate rule change PT02/PT03 v2 (accept uniform price adjustments), approved by the owner.
+RULE_CHANGE={"signal_engine_core.py","paper_trading_core.py","paper_trading_ui.py","paper_acceptance.py"}
+
 class TerminalV3Integrity(unittest.TestCase):
     def test_ui_syntax(self):
         for p in UI_FILES:
@@ -24,7 +27,7 @@ class TerminalV3Integrity(unittest.TestCase):
         except (OSError,subprocess.CalledProcessError):
             self.skipTest("Baseline Git history unavailable")
         for name in files:
-            if name.endswith(".py") and name not in UI_FILES:
+            if name.endswith(".py") and name not in UI_FILES|RULE_CHANGE:
                 self.assertEqual(git("show",BASE+":"+name),(ROOT/name).read_bytes(),name)
         before=git("show",BASE+":app.py").decode("utf-8-sig").replace("\r\n","\n")
         after=(ROOT/"app.py").read_text(encoding="utf-8-sig")

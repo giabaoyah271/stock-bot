@@ -18,8 +18,10 @@ class HistoryDiffTests(unittest.TestCase):
         msg=explain_symbol(raw(new),frame())
         for part in ("3/4","2026-01-05 → 2026-01-07","0.9000","gần đều"): self.assertIn(part,msg)
     def test_bad_values(self):
+        new=frame();new.iloc[2,:4]*=1.05
+        self.assertNotIn("gần đều",describe(new,frame()))
         new=frame();new.iloc[0,0]=5.;new.iloc[1,3]=20.
-        self.assertIn("không đều",describe(new,frame()))
+        self.assertIn("không giống",describe(new,frame()))
         new=frame();new.iloc[2,4]=6.
         self.assertIn("khối lượng khác 1",describe(new,frame()))
     def test_missing_day_and_bad_input(self):
