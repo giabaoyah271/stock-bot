@@ -206,6 +206,10 @@ def render_opportunities():
         st.caption(f"Phiên {saved['identity'][0]} | Ghi nhận {saved['updated']}. Xếp hạng trên các mã đạt dữ liệu, không tự phê duyệt mua.")
         if saved["identity"][0]!=str(local_now().date()): st.warning("Phiên cũ: chỉ tham khảo, không ghi Paper hôm nay.")
     else: st.info("Chưa có kết quả quét phiên mới. Hiển thị Watchlist, không có giá hoặc tín hiệu giả.")
+    adjusted=[(s,r["Điều chỉnh giá"]) for s,r in sorted(saved["rows"].items()) if r.get("Điều chỉnh giá")] if saved else []
+    if adjusted:
+        st.info(f"{len(adjusted)} mã được chấp nhận dù giá đã điều chỉnh: tín hiệu 60 phiên cuối của mẫu vẫn trùng.")
+        st.dataframe(pd.DataFrame(adjusted,columns=["Mã","Điều chỉnh"]),hide_index=True,use_container_width=True)
     diffs=st.session_state.get("pt09_diffs")
     if saved and diffs and diffs["identity"]==saved["identity"] and diffs["rows"]:
         st.warning(f"{len(diffs['rows'])} mã có lịch sử khác mẫu đóng băng. Đối chiếu sự kiện quyền trước khi kết luận là do điều chỉnh giá.")

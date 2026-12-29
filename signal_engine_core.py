@@ -11,6 +11,7 @@ from initial_stop_core import BY_CODE,verify_baseline
 from profit_protection_core import PROFITS,verify_p0,replay_profit
 from strategy_policy import RESEARCH
 from trade_diagnostics import _validate
+from price_adjustment import find_adjustment,compare_signals
 END=pd.Timestamp("2026-11-23")
 SCOPE=("ALL",*BATCHES)
 STATES={(-1,1):"Mua mới (tín hiệu)",(1,1):"Duy trì xu hướng",(1,-1):"Thoát xu hướng (tín hiệu)",(-1,-1):"Đứng ngoài"}
@@ -80,8 +81,13 @@ def scan_symbol(s,raw,index,old,zeros,now=None,capture=None):
     if len(d)<200 or d.index[-1]!=cal[-1]: raise ValueError("Thiếu nến hoặc phiên cuối")
     past=d.loc[:END]
     if not past.index.equals(old[s].index): raise ValueError("Lịch khác mẫu đã nghiệm thu")
-    for k in OHLCV: np.testing.assert_allclose(past[k],old[s][k],rtol=1e-9,atol=1e-8,err_msg=s+" lịch sử "+k+" thay đổi")
-    return replay_row(s,d,index,old[s],capture=capture)
+    factor=None
+    try:
+        for k in OHLCV: np.testing.assert_allclose(past[k],old[s][k],rtol=1e-9,atol=1e-8,err_msg=s+" lịch sử "+k+" thay đổi")
+    except AssertionError:
+        factor=find_adjustment(past,old[s])
+        if factor is None: raise
+    return replay_row(s,d,index,old[s],capture=capture,factor=factor)
 
 def history_digest(d):
     """Canonical OHLCV fingerprint, including ordered local trading dates."""
@@ -89,15 +95,17 @@ def history_digest(d):
     x.index=local_days(x.index)
     return hashlib.sha256(x.to_csv(float_format="%.17g").encode()).hexdigest()
 
-def replay_row(s,d,index,old,capture=None):
+def replay_row(s,d,index,old,capture=None,factor=None):
     """Recompute using exact accepted OHLCV; same path for frozen test and new scan."""
     f=calculate_indicators(d,record_stop=True)
     verify_baseline(f,RESEARCH[1]);verify_p0(f,RESEARCH[1],BY_CODE["S0"])
     out=replay_profit(f,RESEARCH[1],BY_CODE["S0"],PROFITS[0])
     if not (out["Trend"].iloc[:199]==-1).all(): raise ValueError("Tín hiệu trước warmup")
-    for k in COMPARE: np.testing.assert_allclose(out.loc[:END,k],old[k],rtol=1e-9,atol=1e-8,equal_nan=True,err_msg=s+" chỉ báo "+k+" khác")
-    for k in ("Trend","Reason"):
-        if not out.loc[:END,k].fillna("").astype(str).equals(old[k].fillna("").astype(str)): raise ValueError(s+" tín hiệu lịch sử khác "+k)
+    if factor is None:
+        for k in COMPARE: np.testing.assert_allclose(out.loc[:END,k],old[k],rtol=1e-9,atol=1e-8,equal_nan=True,err_msg=s+" chỉ báo "+k+" khác")
+        for k in ("Trend","Reason"):
+            if not out.loc[:END,k].fillna("").astype(str).equals(old[k].fillna("").astype(str)): raise ValueError(s+" tín hiệu lịch sử khác "+k)
+    else: older=compare_signals(out,old)
     x=enrich_causal({s:out},index,1000)[s];a,b=x.iloc[-2],x.iloc[-1]
     if not np.isfinite([b["RS60 (đpt)"],b["Buy_Pct"],b["Sell_Pct"],b["ATR"],b["GTGD proxy 20 (VND)"]]).all(): raise ValueError("Chỉ báo phiên cuối không hợp lệ")
     row={"Mã":s,"Ngành":SECTORS[s],"Kỹ thuật":"Khớp mẫu KT18","Nến":len(x),"Phiên cuối":index.index[-1].date().isoformat(),
@@ -106,6 +114,8 @@ def replay_row(s,d,index,old,capture=None):
         "SHA lịch sử":history_digest(d),"SHA lịch sử trước phiên":history_digest(d.iloc[:-1]),"Buy Score (%)":float(b["Buy_Pct"]),"Sell Score (%)":float(b["Sell_Pct"]),
         "RS60 (đpt)":float(b["RS60 (đpt)"]),"GTGD proxy 20 (VND)":float(b["GTGD proxy 20 (VND)"]),
         "Cảnh báo thanh khoản":"Dưới 10 tỷ" if b["GTGD proxy 20 (VND)"]<10e9 else "","Lý do":str(b["Reason"])}
+    if factor is not None:
+        row["Điều chỉnh giá"]=f"đã điều chỉnh giá ×{factor:.4f}; {older} phiên cũ khác Trend"
     if capture is not None:
         # Only retain chart columns; never retain V1 Trend/Stop fields separately.
         cols=[*OHLCV,"SMA20","SMA50","SMA200","BB_upper","BB_lower","RSI","MACD","Signal_Line","ADX","Plus_DI","Minus_DI","ATR","Buy_Pct","Sell_Pct","Trend","Reason","KT03_Trailing","RS60 (đpt)","GTGD proxy 20 (VND)"]

@@ -100,7 +100,7 @@ def render_portfolio():
     d.metric("Heat còn mở",f"{result['daily'][-1]['Heat (%)']:.2f}%" if result["daily"] else "0%")
     st.download_button("Sao lưu JSON Paper (tải sau mỗi phiên)",export_account(account),"stock_bot_paper_account.json","application/json",key="pt05_backup")
     st.subheader("Ghi nhận phiên mới (PT07)")
-    st.caption("Quét PT02 LIVE đủ 120 mã, 115 mã khớp mẫu, sau 15:15 hôm nay; không dùng ZIP TEST. Ghi nhận Open mô phỏng theo tín hiệu đã lưu ở phiên trước, sau khi phiên hiện tại kết thúc. Không phải giá khớp thực tế. Nếu thiếu phiên hoặc lịch sử sửa đổi, dừng để kiểm tra.")
+    st.caption("Quét PT02 LIVE đủ 120 mã, ít nhất 100/115 mã đạt (mã lệch bị loại riêng), sau 15:15 hôm nay; không dùng ZIP TEST. Ghi nhận Open mô phỏng theo tín hiệu đã lưu ở phiên trước, sau khi phiên hiện tại kết thúc. Không phải giá khớp thực tế. Nếu thiếu phiên, hoặc mã đang nắm giữ bị loại hay đổi lịch sử, dừng để kiểm tra.")
     saved=st.session_state.get("pt02_report")
     if saved:
         st.write("Phiên PT02 đang lưu:",saved["identity"][0],"|",saved["identity"][-1],"|",len(saved["rows"]),"mã")

@@ -19,7 +19,7 @@ def describe(new,old):
     if cells.any():
         r=a[cells]/b[cells];lo,mid,hi=r.min(),np.median(r),r.max()
         msg+=f"; giá mới/mẫu {mid:.4f} (từ {lo:.4f} đến {hi:.4f})"
-        msg+="; tỷ lệ gần đều, có thể do điều chỉnh giá" if hi-lo<=0.005 else "; tỷ lệ không đều, cần kiểm tra dữ liệu"
+        msg+="; tỷ lệ gần đều, có thể do điều chỉnh giá" if hi-lo<=0.005 and np.array_equal(rows,np.arange(len(rows))) else "; không giống điều chỉnh giá, cần kiểm tra dữ liệu"
     if (diff&~price).any(): msg+=f"; khối lượng khác {int((diff&~price).sum())} phiên"
     i=rows[0];j=np.flatnonzero(diff[i])[0]
     return msg+f". Ví dụ {day(i)} {cols[j]}: mẫu {b[i,j]:g}, mới {a[i,j]:g}"

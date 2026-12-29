@@ -23,7 +23,7 @@ def event(date,previous=None,changes=None):
         rows[s]=r
     return {"session":date,"previous_session":previous["session"] if previous else str((d-pd.Timedelta(days=1)).date()),
             "index_sha":digest(["synthetic index",date]),"previous_index_sha":previous["index_sha"] if previous else digest("synthetic index initial"),
-            "observed_at":date+"T15:30:00+07:00","recorded_at":date+"T15:40:00+07:00","source":"SYNTHETIC TEST","rows":rows}
+            "observed_at":date+"T15:30:00+07:00","recorded_at":date+"T15:40:00+07:00","source":"SYNTHETIC TEST","rows":rows,"excluded":{}}
 
 def expect_error(fn):
     try: fn()
@@ -67,7 +67,7 @@ def run_acceptance():
     expect_error(lambda:append_session(a,e3))
     missing=event("2026-11-27",e3);missing["previous_session"]="2026-11-25"
     expect_error(lambda:append_session(a,missing))
-    revision=event("2026-11-27",e3);revision["rows"]["HPG"]["previous_sha"]=digest("changed")
+    revision=event("2026-11-27",e3);revision["rows"]["FPT"]["previous_sha"]=digest("changed")
     expect_error(lambda:append_session(a,revision))
     partial=event("2026-11-27",e3);partial["rows"].pop("HPG")
     expect_error(lambda:append_session(a,partial))

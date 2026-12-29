@@ -10,7 +10,8 @@ from full_universe_core import UNAVAILABLE,SHA_B
 from universe_prepare_core import SECTORS
 from signal_engine_core import local_now,STATES,END
 
-VERSION="PT03-08-v1"
+VERSION="PT03-08-v2"
+MIN_ACCEPTED=100  # of 115; below this the scan is too incomplete to record
 POLICY=Policy()
 COHORT=tuple(s for s in U5 if s not in UNAVAILABLE)
 assert len(COHORT)==115
@@ -69,11 +70,11 @@ def snapshot_from_report(report,now=None):
     if set(rows)!=set(U5): raise ValueError("Cần quét đủ 120 mã trong cùng phiên")
     observed=timestamp(report["updated"])
     if observed.date()!=t.date() or observed>t: raise ValueError("Báo cáo không được ghi nhận hôm nay")
-    data={}
+    data={};excluded={}
     for s in COHORT:
         r=rows[s]
         if r.get("Kỹ thuật")!="Khớp mẫu KT18" or r.get("Phiên cuối")!=session or r.get("Chế độ")!="QUÉT PHIÊN MỚI":
-            raise ValueError(s+": thiếu dữ liệu khớp mẫu; dừng toàn bộ phiên")
+            excluded[s]=str(r.get("Lý do") or "Không khớp mẫu")[:200];continue
         captured=timestamp(r["Ghi nhận (VN)"])
         if captured.date()!=t.date() or captured>observed or (captured.hour,captured.minute)<(15,15):
             raise ValueError(s+": thời điểm quét không hợp lệ")
@@ -81,19 +82,20 @@ def snapshot_from_report(report,now=None):
                  "atr":float(r["ATR (nghìn VND)"])*1000,"prev":int(r["Trend trước"]),"trend":int(r["Trend"]),
                  "rs":float(r["RS60 (đpt)"]),"score":float(r["Buy Score (%)"]),
                  "sha":r["SHA lịch sử"],"previous_sha":r["SHA lịch sử trước phiên"]}
+    if len(data)<MIN_ACCEPTED: raise ValueError(f"Chỉ {len(data)}/115 mã đạt, cần ít nhất {MIN_ACCEPTED}; không ghi phiên")
     return {"session":session,"previous_session":report["previous_session"],"index_sha":identity[1],
             "previous_index_sha":report["previous_index_sha"],"observed_at":observed.isoformat(),"recorded_at":t.isoformat(),
-            "source":"PT02 LIVE TCBS","rows":data}
+            "source":"PT02 LIVE TCBS","rows":data,"excluded":excluded}
 
 def validate_event(e,header,previous):
-    if set(e)!={"session","previous_session","index_sha","previous_index_sha","observed_at","recorded_at","source","rows"}:
+    if set(e)!={"session","previous_session","index_sha","previous_index_sha","observed_at","recorded_at","source","rows","excluded"}:
         raise ValueError("Schema phiên không hợp lệ")
     dt=day(e["session"]);prev=day(e["previous_session"]);obs=timestamp(e["observed_at"]);rec=timestamp(e["recorded_at"]);freeze=timestamp(header["frozen_at"])
     if prev>=dt or dt.date()<=freeze.date() or obs.date()!=dt.date() or rec.date()!=dt.date() or obs>rec or (obs.hour,obs.minute)<(15,15):
         raise ValueError("Phiên phải ghi sau ngày khóa, cùng ngày sau 15:15, không ghi bù")
     if header["mode"]=="PAPER" and (dt<=END or e["source"]!="PT02 LIVE TCBS"): raise ValueError("Không dùng dữ liệu kiểm thử/hồi cứu")
     if header["mode"]=="TEST" and e["source"]!="SYNTHETIC TEST": raise ValueError("Sai nguồn kiểm thử")
-    if not hexsha(e["index_sha"]) or not hexsha(e["previous_index_sha"]) or set(e["rows"])!=set(COHORT):
+    if not hexsha(e["index_sha"]) or not hexsha(e["previous_index_sha"]) or set(e["rows"])&set(e["excluded"]) or set(e["rows"])|set(e["excluded"])!=set(COHORT) or len(e["rows"])<MIN_ACCEPTED:
         raise ValueError("Thiếu 115 mã hoặc dấu vân tay VN-Index")
     if previous:
         if e["previous_session"]!=previous["session"] or e["previous_index_sha"]!=previous["index_sha"]:
@@ -106,8 +108,13 @@ def validate_event(e,header,previous):
         number(r["rs"])
         if type(r["prev"]) is not int or type(r["trend"]) is not int or (r["prev"],r["trend"]) not in STATES or not hexsha(r["sha"]) or not hexsha(r["previous_sha"]):
             raise ValueError(s+": Trend hoặc SHA sai")
-        if previous and (r["previous_sha"]!=previous["rows"][s]["sha"] or r["prev"]!=previous["rows"][s]["trend"]):
-            raise ValueError(s+": lịch sử/tín hiệu phiên trước thay đổi; dừng phiên")
+        # A changed history (price adjustment) is handled per symbol in replay.
+        q=previous["rows"].get(s) if previous else None
+        if q and r["previous_sha"]==q["sha"] and r["prev"]!=q["trend"]:
+            raise ValueError(s+": tín hiệu phiên trước thay đổi; dừng phiên")
+
+def history_changed(s,rows,prev):
+    return s in prev and rows[s]["previous_sha"]!=prev[s]["sha"]
 
 def replay(account):
     """Validate every input and hash chain; recompute outputs from cash and event rows."""
@@ -127,6 +134,9 @@ def replay(account):
         # No signals before first recorded close. On subsequent dates use prior close ONLY.
         if prior:
             prev=prior["rows"]
+            for s in sorted(positions):
+                if s not in rows or history_changed(s,rows,prev):
+                    raise ValueError(s+": mã đang nắm giữ bị loại hoặc lịch sử thay đổi; cần xử lý số lượng và giá vốn trước khi ghi tiếp")
             for s in sorted(list(positions)):
                 if (prev[s]["prev"],prev[s]["trend"])==(1,-1):
                     pos=positions.pop(s);price=rows[s]["open"];proceeds=pos["qty"]*price*p.costs.sell_mult
@@ -135,6 +145,9 @@ def replay(account):
                     trades.append({"Mã":s,"Ngày mua":pos["date"],"Ngày bán":date,"Ngày tín hiệu bán":prior["session"],"CP":pos["qty"],"Vốn mua (VND)":pos["cost"],"Thu bán (VND)":proceeds,"P&L (VND)":pnl,"LN (%)":100*pnl/pos["cost"],"Rủi ro ban đầu":pos["risk"],"Lỗ vượt ngân sách":pnl<-pos["risk"]})
             candidates=sorted((s for s,r in prev.items() if (r["prev"],r["trend"])==(-1,1) and s not in positions),key=lambda s:(-prev[s]["rs"],-prev[s]["score"],s))
             for s in candidates:
+                if s not in rows or history_changed(s,rows,prev):
+                    orders.append({"Ngày":date,"Mã":s,"Lệnh":"Bỏ mua","CP":0,"Open (VND)":None,"Lý do":"Mã bị loại hoặc giá vừa điều chỉnh","Giá trị (VND)":0.,"Ngày tín hiệu":prior["session"]})
+                    continue
                 r=prev[s];price=rows[s]["open"]
                 equity=cash+sum(pos["qty"]*rows[x]["open"] for x,pos in positions.items())
                 sector=sum(pos["qty"]*rows[x]["open"] for x,pos in positions.items() if SECTORS[x]==SECTORS[s])
