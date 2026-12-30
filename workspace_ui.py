@@ -10,6 +10,7 @@ from workspace_core import (
 from market_research_core import load_index
 from signal_engine_core import local_now,local_days,END,read_reference
 from history_diff import explain_symbol,explain_index
+from signal_tools_ui import render_calculator,render_reliability
 from paper_trading_core import replay,export_account,performance,readiness,new_account,import_account,risk_preview,POLICY
 from paper_trading_ui import ACCOUNT,cash_text,error,render_risk
 from trading_dashboard_core import candidate_parameters,CANDIDATE
@@ -246,6 +247,10 @@ def render_opportunities():
                 z.writestr("stock_bot_pt09_co_hoi.csv",d.to_csv(index=False).encode("utf-8-sig"))
                 z.writestr("manifest.json",json.dumps({"mode":"LIVE","session":saved["identity"][0],"index_sha":saved["identity"][1],"reference_sha":SHA_B,"updated":saved["updated"],"scanned":len(saved["rows"]),"forward_evidence":False},ensure_ascii=False))
             st.download_button("Tải ZIP kết quả quét",b.getvalue(),"stock_bot_pt09_co_hoi.zip","application/zip",key="pt09_scan_zip")
+    st.divider()
+    try: render_calculator(saved,st.session_state.get(ACCOUNT))
+    except Exception as exc: error(exc)
+    render_reliability(st.session_state.get(REF),saved)
     st.divider()
     st.subheader("03 · Ghi phiên mô phỏng")
     if st.session_state.get("pt09_recorded"): st.success("Đã ghi phiên "+st.session_state["pt09_recorded"]+". Hãy sao lưu JSON.")
